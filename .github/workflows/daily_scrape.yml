@@ -3,7 +3,7 @@ name: Daily Danish News Vocab Pipeline
 on:
   schedule:
     - cron: '0 7 * * *'   # UTC 07:00（哥本哈根冬令时 08:00 / 夏令时 09:00）
-  workflow_dispatch:       # 
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -27,6 +27,7 @@ jobs:
         run: |
           python src/fetch_news.py
           python src/process_text.py
+
       - name: Write job summary
         run: |
           python - <<'EOF'
@@ -69,7 +70,6 @@ jobs:
 
           with open(summary_path, "a", encoding="utf-8") as f:
               f.write("\n".join(lines) + "\n")
-          EOF.write("\n".join(lines) + "\n")
           EOF
 
       - name: Commit and push updated data
