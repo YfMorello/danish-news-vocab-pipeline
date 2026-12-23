@@ -31,3 +31,21 @@ danish-news-vocab-pipeline/
 ├── stopwords_da.txt
 ├── requirements.txt
 └── README.md
+
+## Quickstart
+
+```bash
+pip install -r requirements.txt
+python src/fetch_news.py
+FETCH_BODY=1 MAX_BODY_ARTICLES=50 python src/fetch_news.py
+python src/process_text.py
+python src/store_duckdb.py
+
+
+## Limitations & Roadmap
+
+- Paywalled or JS-rendered pages may return empty `body` text; treat `body` as best-effort enrichment.
+- [x] Persist historical snapshots in DuckDB (`data/vocab.duckdb`).
+- [ ] Add lemmatization / POS tagging for Danish inflections.
+- [ ] Extract common prepositional collocations and V2 inversion examples.
+- [ ] Add automated data quality checks (non-empty output, schema checks, source coverage alerts).
