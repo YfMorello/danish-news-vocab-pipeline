@@ -24,13 +24,17 @@ danish-news-vocab-pipeline/
 │   └── daily_scrape.yml
 ├── data/
 │   ├── raw/
-│   └── processed/
+│   ├── processed/
+│   └── vocab.duckdb
 ├── src/
 │   ├── fetch_news.py
-│   └── process_text.py
+│   ├── process_text.py
+│   └── store_duckdb.py
 ├── stopwords_da.txt
 ├── requirements.txt
 └── README.md
+
+
 
 ## Quickstart
 
@@ -40,7 +44,6 @@ python src/fetch_news.py
 FETCH_BODY=1 MAX_BODY_ARTICLES=50 python src/fetch_news.py
 python src/process_text.py
 python src/store_duckdb.py
-
 
 ## Limitations & Roadmap
 
