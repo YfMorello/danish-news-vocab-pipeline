@@ -23,15 +23,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Fetch news and process vocabulary
+      - name: Fetch news, process vocabulary, and extract syntax
         run: |
           python src/fetch_news.py
           python src/process_text.py
+          python src/store_duckdb.py
+          python src/extract_syntax.py
 
       - name: Write job summary
         run: |
           python - <<'EOF'
           import glob, os
+          import duckdb
           import pandas as pd
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -67,6 +70,52 @@ jobs:
               lines.extend(["", "</details>"])
           else:
               lines.append("No processed CSV found.")
+
+          if os.path.exists("data/vocab.duckdb"):
+              con = duckdb.connect("data/vocab.duckdb", read_only=True)
+              try:
+                  tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+
+                  if "daily_collocations" in tables:
+                      collocs = con.execute("""
+                          SELECT pattern, category, SUM(count) AS hits
+                          FROM daily_collocations
+                          GROUP BY pattern, category
+                          ORDER BY hits DESC
+                          LIMIT 10
+                      """).fetchall()
+                      lines.extend([
+                          "",
+                          "<details>",
+                          "<summary>Top Collocations</summary>",
+                          "",
+                          "| Pattern | Category | Hits |",
+                          "|---|---|---:|",
+                      ])
+                      for pat, cat, hits in collocs:
+                          safe_pat = str(pat).replace("|", "\\|")
+                          lines.extend([f"| {safe_pat} | {cat} | {hits} |"])
+                      lines.extend(["", "</details>"])
+
+                  if "inversion_examples" in tables:
+                      invs = con.execute("""
+                          SELECT trigger_type, source, sentence
+                          FROM inversion_examples
+                          ORDER BY snapshot_date DESC
+                          LIMIT 8
+                      """).fetchall()
+                      lines.extend([
+                          "",
+                          "<details>",
+                          "<summary>V2 Inversion Examples</summary>",
+                          "",
+                      ])
+                      for trig_type, source, sentence in invs:
+                          safe_sent = str(sentence).replace("\n", " ").strip()
+                          lines.append(f"- **[{source} / {trig_type}]** {safe_sent}")
+                      lines.extend(["", "</details>"])
+              finally:
+                  con.close()
 
           with open(summary_path, "a", encoding="utf-8") as f:
               f.write("\n".join(lines) + "\n")
