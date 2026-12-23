@@ -48,18 +48,28 @@ jobs:
           if processed_files:
               df = pd.read_csv(processed_files[-1]).fillna("")
               total_tokens = int(df["count"].sum()) if "count" in df.columns else len(df)
-              lines.append(f"- Processed file: `{processed_files[-1]}` ({len(df)} unique words, {total_tokens} total counts)")
-              lines.extend(["", "| Rank | Word | Count |", "|---:|---|---:|"])
-              top_df = df.head(20)
-              for idx, row in enumerate(top_df.itertuples(index=False), start=1):
+              lines.append(
+                  f"- Processed file: `{processed_files[-1]}` ({len(df)} unique words, {total_tokens} total counts)"
+              )
+              lines.extend([
+                  "",
+                  "<details>",
+                  f"<summary>Full vocabulary table ({len(df)} rows)</summary>",
+                  "",
+                  "| Rank | Word | Count |",
+                  "|---:|---|---:|",
+              ])
+              for idx, row in enumerate(df.itertuples(index=False), start=1):
                   word = str(getattr(row, "word", "")).replace("|", "\\|")
                   count = getattr(row, "count", "")
                   lines.append(f"| {idx} | `{word}` | {count} |")
+              lines.extend(["", "</details>"])
           else:
               lines.append("No processed CSV found.")
 
           with open(summary_path, "a", encoding="utf-8") as f:
               f.write("\n".join(lines) + "\n")
+          EOF.write("\n".join(lines) + "\n")
           EOF
 
       - name: Commit and push updated data
