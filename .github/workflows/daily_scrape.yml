@@ -27,6 +27,40 @@ jobs:
         run: |
           python src/fetch_news.py
           python src/process_text.py
+      - name: Write job summary
+        run: |
+          python - <<'EOF'
+          import glob, os
+          import pandas as pd
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_path:
+              raise SystemExit(0)
+
+          processed_files = sorted(glob.glob("data/processed/top_words_*.csv"))
+          raw_files = sorted(glob.glob("data/raw/dr_news_*.csv"))
+
+          lines = ["## Daily Danish News Vocab Summary", ""]
+          if raw_files:
+              raw_df = pd.read_csv(raw_files[-1])
+              lines.append(f"- Raw file: `{raw_files[-1]}` ({len(raw_df)} unique articles)")
+
+          if processed_files:
+              df = pd.read_csv(processed_files[-1]).fillna("")
+              total_tokens = int(df["count"].sum()) if "count" in df.columns else len(df)
+              lines.append(f"- Processed file: `{processed_files[-1]}` ({len(df)} unique words, {total_tokens} total counts)")
+              lines.extend(["", "| Rank | Word | Count |", "|---:|---|---:|"])
+              top_df = df.head(20)
+              for idx, row in enumerate(top_df.itertuples(index=False), start=1):
+                  word = str(getattr(row, "word", "")).replace("|", "\\|")
+                  count = getattr(row, "count", "")
+                  lines.append(f"| {idx} | `{word}` | {count} |")
+          else:
+              lines.append("No processed CSV found.")
+
+          with open(summary_path, "a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          EOF
 
       - name: Commit and push updated data
         run: |
