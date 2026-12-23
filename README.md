@@ -1,2 +1,33 @@
 # danish-news-vocab-pipeline
-Automated daily pipeline to fetch Danish news RSS, extract high-frequency words &amp; keywords (with lemmatization), and support B2–C1 Danish learning.
+
+An automated ETL pipeline that aggregates daily Danish news from multiple RSS source (DR, TV 2, and Politiken), optionally extracts bodies, deduplicates articles, filters Danish stopwords, and publishes daily common words summaries for B2-C1 vocabulary building.
+
+## Architecture
+
+1.**Ingestion (`src/fetch_news.py`)**
+- Pulls RSS feeds across DR categories plus TV 2 Nyheder and Politiken (`source`,`feed`,`domain`,`title`,`summary`,`body`,`link`,`published`,`fetched_at`).
+- Deduplicates articles by `link` and writes daily snapshots to `data/raw/dr_news_YYYY-MM-DD.csv`.
+- Supports optional full-article extraction via `FETCH_BODY=1` and `MAX_BODY_ARTICLES`,with timeout/error fallback to RSS summaries.
+
+2. **Transformation(`src/process_text.py`)**
+   -  Handles missing fields with `fillna("")` to prevent `nan` tokens from entering rankings.
+   -  Filters noise with `stopwords_da.txt` and exports `data/processed/top_words_YYYY-MM-DD.csv`.
+3. **Orchestration (`.github/workflows/daily_scrape.yml`)**
+   -  Runs daily via GitHub Actions (`schedule`) and supports manual runs (`workflow_dispatch`).
+   -  Renders a Markdown Job Summary(`$GITHUB_STEP_SUMMARY`) with a collapsible full vocabulary table.
+   -  Uses `permissions: contents: write` and `git pull --rebase --autostash origin main` to reduce push conflicts.
+
+## Project Structure
+```text
+danish-news-vocab-pipeline/
+├── .github/workflows/
+│   └── daily_scrape.yml
+├── data/
+│   ├── raw/
+│   └── processed/
+├── src/
+│   ├── fetch_news.py
+│   └── process_text.py
+├── stopwords_da.txt
+├── requirements.txt
+└── README.md
