@@ -34,6 +34,7 @@ def main():
 
     latest_file = files[-1]
     df = pd.read_csv(latest_file)
+    df = pd.read_csv(latest_file).fillna("")
     stopwords = load_stopwords()
 
     counter = Counter()
