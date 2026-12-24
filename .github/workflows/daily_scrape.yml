@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 7 * * *'   # UTC 07:00（哥本哈根冬令时 08:00 / 夏令时 09:00）
   workflow_dispatch:
+    inputs:
+      run_date:
+        description: 'Optional UTC date override (YYYY-MM-DD)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -23,19 +28,35 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Fetch news, process vocabulary, and extract syntax
+      - name: Fetch news, load API snapshot, and process vocabulary
+        env:
+          NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
+          DUCKDB_PATH: data/vocab.duckdb
+          RUN_DATE_INPUT: ${{ inputs.run_date }}
         run: |
-          python src/fetch_news.py
-          python src/process_text.py
+          set -euo pipefail
+          RUN_DATE="${RUN_DATE_INPUT:-$(date -u +%F)}"
+          echo "RUN_DATE=${RUN_DATE}"
+
+          python src/fetch_news.py || true
+          python src/process_text.py --source csv || true
+
+          if [ -n "${NEWS_API_KEY:-}" ]; then
+            python src/fetch_api.py
+            python src/load_api_to_duckdb.py --date "${RUN_DATE}"
+            python src/process_text.py --source duckdb --date "${RUN_DATE}"
+          else
+            echo "NEWS_API_KEY not set; skipping API fetch/load."
+          fi
+
           python src/store_duckdb.py
           python src/extract_syntax.py
 
       - name: Write job summary
         run: |
           python - <<'EOF'
-          import glob, os
+          import csv, glob, os
           import duckdb
-          import pandas as pd
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if not summary_path:
@@ -46,26 +67,28 @@ jobs:
 
           lines = ["## Daily Danish News Vocab Summary", ""]
           if raw_files:
-              raw_df = pd.read_csv(raw_files[-1])
-              lines.append(f"- Raw file: `{raw_files[-1]}` ({len(raw_df)} unique articles)")
+              with open(raw_files[-1], encoding="utf-8", newline="") as f:
+                  raw_rows = list(csv.DictReader(f))
+              lines.append(f"- Raw file: `{raw_files[-1]}` ({len(raw_rows)} unique articles)")
 
           if processed_files:
-              df = pd.read_csv(processed_files[-1]).fillna("")
-              total_tokens = int(df["count"].sum()) if "count" in df.columns else len(df)
+              with open(processed_files[-1], encoding="utf-8", newline="") as f:
+                  rows = list(csv.DictReader(f))
+              total_tokens = sum(int(r.get("count") or 0) for r in rows)
               lines.append(
-                  f"- Processed file: `{processed_files[-1]}` ({len(df)} unique words, {total_tokens} total counts)"
+                  f"- Processed file: `{processed_files[-1]}` ({len(rows)} unique words, {total_tokens} total counts)"
               )
               lines.extend([
                   "",
                   "<details>",
-                  f"<summary>Full vocabulary table ({len(df)} rows)</summary>",
+                  f"<summary>Full vocabulary table ({len(rows)} rows)</summary>",
                   "",
                   "| Rank | Word | Count |",
                   "|---:|---|---:|",
               ])
-              for idx, row in enumerate(df.itertuples(index=False), start=1):
-                  word = str(getattr(row, "word", "")).replace("|", "\\|")
-                  count = getattr(row, "count", "")
+              for idx, r in enumerate(rows, start=1):
+                  word = str(r.get("word") or "").replace("|", "\\|")
+                  count = r.get("count") or 0
                   lines.append(f"| {idx} | `{word}` | {count} |")
               lines.extend(["", "</details>"])
           else:
@@ -75,6 +98,9 @@ jobs:
               con = duckdb.connect("data/vocab.duckdb", read_only=True)
               try:
                   tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+                  if "articles_api" in tables:
+                      api_cnt = con.execute("SELECT COUNT(*) FROM articles_api").fetchone()[0]
+                      lines.append(f"- DuckDB `articles_api` total rows: {api_cnt}")
 
                   if "daily_collocations" in tables:
                       collocs = con.execute("""
@@ -128,6 +154,6 @@ jobs:
           git add data/
           if ! git diff --staged --quiet; then
             git commit -m "chore: daily Danish news vocab update"
+            git pull --rebase --autostash origin main
+            git push origin main
           fi
-          git pull --rebase --autostash origin main
-          git push origin main
