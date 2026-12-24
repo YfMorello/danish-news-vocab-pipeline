@@ -100,7 +100,7 @@ jobs:
                   tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
                   if "articles_api" in tables:
                       api_cnt = con.execute("SELECT COUNT(*) FROM articles_api").fetchone()[0]
-                      lines.append(f"- DuckDB `articles_api` total rows: {api_cnt}")
+                      lines.extend(["", f"- DuckDB `articles_api` total rows: {api_cnt}"])
 
                   if "daily_collocations" in tables:
                       collocs = con.execute("""
@@ -125,9 +125,10 @@ jobs:
 
                   if "inversion_examples" in tables:
                       invs = con.execute("""
-                          SELECT trigger_type, source, sentence
+                          SELECT trigger_type, source, TRIM(sentence) AS sentence
                           FROM inversion_examples
-                          ORDER BY snapshot_date DESC
+                          GROUP BY trigger_type, source, TRIM(sentence)
+                          ORDER BY MAX(snapshot_date) DESC
                           LIMIT 8
                       """).fetchall()
                       lines.extend([
