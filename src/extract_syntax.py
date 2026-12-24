@@ -95,7 +95,7 @@ def split_sentences(text: str) -> list[str]:
     if not cleaned:
         return []
     parts = re.split(r"(?<=[.!?])\s+", cleaned)
-    return [p for p in parts if 45 <= len(p) <= 280]
+    return [p for p in parts if 20 <= len(p) <= 500]
 
 
 def init_tables(con: duckdb.DuckDBPyConnection) -> None:
@@ -193,6 +193,54 @@ def load_articles_api_texts(con: duckdb.DuckDBPyConnection) -> list[dict]:
     return items
 
 
+VERB_IRREGULAR_FORMS: dict[str, list[str]] = {
+    "tage": ["tage", "tager", "tog", "taget", "tages", "tages"],
+    "blive": ["blive", "bliver", "blev", "blevet", "blives"],
+    "gå": ["gå", "går", "gik", "gået", "gås"],
+    "lægge": ["lægge", "lægger", "lagde", "lagt", "lægges"],
+    "holde": ["holde", "holder", "holdt", "holdes"],
+    "sætte": ["sætte", "sætter", "satte", "sats", "sættes"],
+    "få": ["få", "får", "fik", "fået", "fås"],
+    "give": ["give", "giver", "gav", "givet", "gives"],
+    "skære": ["skære", "skærer", "skar", "skåret", "skæres"],
+    "forholde": ["forholde", "forholder", "forholdt", "forholdes"],
+}
+
+
+def build_collocation_regex(pattern: str, category: str) -> str:
+    pat = pattern.strip().lower()
+    if category != "verb_prep":
+        return r"(?<!\w)" + re.escape(pat) + r"(?!\w)"
+
+    parts = pat.split()
+    if not parts:
+        return r"(?<!\w)" + re.escape(pat) + r"(?!\w)"
+
+    verb = parts[0]
+    rest = parts[1:]
+
+    if verb in VERB_IRREGULAR_FORMS:
+        verb_re = "(?:" + "|".join(re.escape(v) for v in VERB_IRREGULAR_FORMS[verb]) + ")"
+    else:
+        stem = verb[:-1] if (len(verb) > 3 and verb.endswith("e")) else verb
+        verb_re = (
+            r"(?:"
+            + re.escape(verb)
+            + r"|"
+            + re.escape(stem)
+            + r"(?:r|er|ede|et|te|t|s|es|des)"
+            + r")"
+        )
+
+    if rest and rest[0] == "sig":
+        rest_re = r"\s+(?:sig|mig|dig|os|jer)"
+        if len(rest) > 1:
+            rest_re += r"\s+" + r"\s+".join(re.escape(p) for p in rest[1:])
+        return r"(?<!\w)" + verb_re + rest_re + r"(?!\w)"
+
+    tail = (" " + " ".join(rest)) if rest else ""
+    return r"(?<!\w)" + verb_re + re.escape(tail) + r"(?!\w)"
+
 def main() -> None:
     raw_files = sorted(glob.glob("data/raw/dr_news_*.csv"))
     if not raw_files:
@@ -237,7 +285,7 @@ def main() -> None:
             # Collocations (word-boundary-aware substring check)
             for category, patterns in COLLOCATIONS.items():
                 for pat in patterns:
-                    pattern_re = r"(?<!\w)" + re.escape(pat) + r"(?!\w)"
+                    pattern_re = build_collocation_regex(pat, category)
                     hits = len(re.findall(pattern_re, sent_low))
                     if hits > 0:
                         key = (pat, category)
