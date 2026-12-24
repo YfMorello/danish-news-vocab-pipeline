@@ -61,8 +61,8 @@ def normalize_row(item: dict, fetched_date: str) -> tuple | None:
 
     url = str(item.get("url") or "").strip()
     title = str(item.get("title") or "").strip()
-    published_at = str(item.get("publishedAt") or item.get("published_at") or "").strip()
-    description = str(item.get("description") or item.get("summary") or "").strip()
+    published_at = str(item.get("publishedAt") or item.get("published_at") or item.get("publish_date") or "").strip()
+    description = str(item.get("description") or item.get("summary") or item.get("text") or "").strip()
     payload_hash = str(item.get("_payload_hash") or "").strip()
     raw_json = json.dumps(item, ensure_ascii=False, sort_keys=True)
 

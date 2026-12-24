@@ -1,9 +1,12 @@
+import argparse
+import csv
 import glob
+import os
 import re
 from collections import Counter
 from html import unescape
 from pathlib import Path
-import pandas as pd
+import duckdb
 
 
 def load_stopwords(path: str = "stopwords_da.txt") -> set[str]:
@@ -27,29 +30,89 @@ def tokenize_da(text: str) -> list[str]:
     return re.findall(r"[a-zæøå]{2,}", text)
 
 
-def main():
-    files = sorted(glob.glob("data/raw/dr_news_*.csv"))
-    if not files:
-        raise FileNotFoundError("No raw CSV found in data/raw/. Run src/fetch_news.py first.")
+def load_rows_from_duckdb(db_path: str, fetched_date: str | None) -> tuple[list[tuple[str, str]], str]:
+    con = duckdb.connect(db_path, read_only=True)
+    try:
+        if fetched_date:
+            rows = con.execute(
+                """
+                SELECT title, description
+                FROM articles_api
+                WHERE fetched_date = ?
+                """,
+                [fetched_date],
+            ).fetchall()
+            label = f"api_{fetched_date}"
+        else:
+            rows = con.execute("SELECT title, description FROM articles_api").fetchall()
+            label = "api_all"
+    finally:
+        con.close()
 
-    latest_file = files[-1]
-    df = pd.read_csv(latest_file)
-    df = pd.read_csv(latest_file).fillna("")
+    normalized = [(str(t or ""), str(d or "")) for t, d in rows]
+    return normalized, label
+
+
+def load_rows_from_csv(csv_path: str) -> list[tuple[str, str]]:
+    with open(csv_path, encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        return [
+            (str(row.get("title") or ""), str(row.get("summary") or ""))
+            for row in reader
+        ]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Count Danish word frequencies from CSV or DuckDB")
+    parser.add_argument(
+        "--source",
+        choices=["csv", "duckdb"],
+        default="csv",
+        help="Input source: legacy dr_news_*.csv or DuckDB articles_api",
+    )
+    parser.add_argument(
+        "--db-path",
+        default=os.getenv("DUCKDB_PATH", "data/vocab.duckdb"),
+        help="DuckDB path when --source duckdb",
+    )
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="Optional fetched_date filter (YYYY-MM-DD) when --source duckdb",
+    )
+    args = parser.parse_args()
+
+    if args.source == "duckdb":
+        rows, label = load_rows_from_duckdb(args.db_path, args.date)
+        source_desc = f"{args.db_path}:articles_api" + (f" (fetched_date={args.date})" if args.date else "")
+        out_path = Path("data/processed") / f"top_words_{label}.csv"
+    else:
+        files = sorted(glob.glob("data/raw/dr_news_*.csv"))
+        if not files:
+            raise FileNotFoundError("No raw CSV found in data/raw/. Run src/fetch_news.py first.")
+        latest_file = files[-1]
+        rows = load_rows_from_csv(latest_file)
+        source_desc = latest_file
+        out_path = Path("data/processed") / f"top_words_{Path(latest_file).stem.replace('dr_news_', '')}.csv"
+
     stopwords = load_stopwords()
-
     counter = Counter()
-    for _, row in df.iterrows():
-        tokens = tokenize_da(f"{row.get('title', '')} {row.get('summary', '')}")
+    for title, summary in rows:
+        tokens = tokenize_da(f"{title} {summary}")
         tokens = [t for t in tokens if t not in stopwords]
         counter.update(tokens)
 
-    top_df = pd.DataFrame(counter.most_common(30), columns=["word", "count"])
-    out_path = Path("data/processed") / f"top_words_{Path(latest_file).stem.replace('dr_news_', '')}.csv"
+    top_rows = counter.most_common(30)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    top_df.to_csv(out_path, index=False, encoding="utf-8")
+    with open(out_path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["word", "count"])
+        writer.writerows(top_rows)
 
-    print(f"Processed {latest_file} -> {out_path}")
-    print(top_df.head(15).to_string(index=False))
+    print(f"Processed {source_desc} ({len(rows)} rows) -> {out_path}")
+    print(f"{'word':<20} count")
+    for word, count in top_rows[:15]:
+        print(f"{word:<20} {count}")
 
 
 if __name__ == "__main__":

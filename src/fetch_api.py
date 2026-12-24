@@ -25,13 +25,14 @@ def fetch_page(url: str, params: dict, headers: dict, max_retries: int = 4) -> d
 
 
 def main() -> None:
-    base_url = os.environ["NEWS_API_URL"]
+    base_url = os.getenv("NEWS_API_URL", "https://api.worldnewsapi.com/search-news").strip()
     api_key = os.getenv("NEWS_API_KEY", "").strip()
     lookback_hours = int(os.getenv("API_LOOKBACK_HOURS", "24"))
-    max_pages = int(os.getenv("MAX_PAGES", "5"))
+    max_pages = int(os.getenv("MAX_PAGES", "1"))
+    page_size = int(os.getenv("API_PAGE_SIZE", "2"))
 
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    since_iso = (datetime.now(timezone.utc) - timedelta(hours=lookback_hours)).isoformat()
+    headers = {"x-api-key": api_key} if api_key else {}
+    since_iso = (datetime.now(timezone.utc) - timedelta(hours=lookback_hours)).strftime("%Y-%m-%d %H:%M:%S")
 
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     out_dir = Path("data/raw/api_snapshots") / day
@@ -42,12 +43,19 @@ def main() -> None:
     manifest = {"date": day, "from": since_iso, "pages": []}
 
     for page in range(1, max_pages + 1):
+        offset = (page - 1) * page_size
         payload = fetch_page(
             base_url,
-            params={"q": "danmark", "language": "da", "from": since_iso, "page": page, "page_size": 100},
+            params={
+                "source-country": "dk",
+                "language": "da",
+                "earliest-publish-date": since_iso,
+                "offset": offset,
+                "number": page_size,
+            },
             headers=headers,
         )
-        items = payload.get("articles") or payload.get("results") or []
+        items = payload.get("news") or payload.get("articles") or payload.get("results") or []
         snap_path = out_dir / f"page_{page}.json"
         snap_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         manifest["pages"].append({"page": page, "count": len(items), "file": str(snap_path)})
@@ -55,7 +63,8 @@ def main() -> None:
         if not items:
             break
         for item in items:
-            key = (item.get("id") or item.get("url") or "").strip()
+            raw_key = item.get("id") if item.get("id") is not None else item.get("url")
+            key = str(raw_key or "").strip()
             if not key or key in seen_keys:
                 continue
             seen_keys.add(key)
