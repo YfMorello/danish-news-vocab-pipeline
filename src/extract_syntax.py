@@ -1,5 +1,6 @@
 import glob
 import hashlib
+import json
 import os
 import re
 from datetime import datetime, timezone
@@ -11,52 +12,34 @@ MAX_INV_PER_RUN = int(os.getenv("MAX_INVERSION_EXAMPLES", "30"))
 
 COLLOCATIONS: dict[str, list[str]] = {
     "verb_prep": [
-        "fokusere på",
-        "deltage i",
-        "tage del i",
-        "advare mod",
-        "advare om",
-        "pege på",
-        "handle om",
-        "bidrage til",
-        "reagere på",
-        "arbejde med",
-        "kræve af",
-        "følge op på",
-        "lægge op til",
-        "gå ud over",
-        "holde fast i",
-        "støtte op om",
-        "sætte fokus på",
-        "tage stilling til",
-        "ramme hårdt",
-        "skære ned på",
+        # 原有保留
+        "fokusere på", "deltage i", "tage del i", "advare mod", "advare om",
+        "pege på", "handle om", "bidrage til", "reagere på", "arbejde med",
+        "kræve af", "følge op på", "lægge op til", "gå ud over", "holde fast i",
+        "støtte op om", "sætte fokus på", "tage stilling til", "ramme hårdt", "skære ned på",
+        # 新增高频
+        "tænke på", "vente på", "bestå af", "sørge for", "forholde sig til",
+        "lægge vægt på", "tyde på", "skyldes at", "føre til", "resultere i",
+        "afhænge af", "bygge på", "satse på", "håbe på", "regne med",
+        "tro på", "frygte for", "klage over", "svare på", "lytte til",
+        "tale om", "skrive om", "informere om", "kæmpe for", "kæmpe mod",
+        "stemme for", "stemme imod", "investere i", "bruge på", "tjene på",
+        "slippe for", "holde op med", "blive enig om",
     ],
     "adj_prep": [
-        "bekymret for",
-        "opmærksom på",
-        "klar over",
-        "afhængig af",
-        "kritisk over for",
-        "skeptisk over for",
-        "ansvarlig for",
-        "præget af",
-        "bundet op på",
-        "relevant for",
+        # 原有保留
+        "bekymret for", "opmærksom på", "klar over", "afhængig af", "kritisk over for",
+        # 新增高频
+        "interesseret i", "sikker på", "ansvarlig for", "kendt for", "bange for",
+        "tilfreds med", "utilfreds med", "enig i", "enig med", "uenig i",
+        "vild med", "god til", "dårlig til", "forskellig fra", "lig med",
+        "udsat for",
     ],
-    "fixed_prep_phrase": [
-        "i forhold til",
-        "på trods af",
-        "som følge af",
-        "på vegne af",
-        "med hensyn til",
-        "i forbindelse med",
-        "på baggrund af",
-        "i løbet af",
-        "til trods for",
-        "under pres",
-        "på sigt",
-        "i praksis",
+    "fixed_phrase": [
+        "i forhold til", "på grund af", "i stedet for", "på trods af", "i løbet af",
+        "ved hjælp af", "med henblik på", "som følge af", "i forbindelse med", "på baggrund af",
+        "i høj grad", "i første omgang", "på længere sigt", "på kort sigt", "til gengæld",
+        "derimod", "desuden", "alligevel", "ifølge", "såvel som",
     ],
 }
 
@@ -172,6 +155,44 @@ def detect_inversion(sentence: str) -> tuple[str, str] | None:
     return None
 
 
+def load_articles_api_texts(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+    if "articles_api" not in tables:
+        return []
+
+    rows = con.execute("""
+        SELECT
+            COALESCE(source_name, 'API_News') AS source,
+            COALESCE(url, '') AS link,
+            COALESCE(title, '') AS title,
+            COALESCE(description, '') AS description,
+            COALESCE(raw_json, '') AS raw_json
+        FROM articles_api
+    """).fetchall()
+
+    items: list[dict] = []
+    for src, link, title, desc, raw_json in rows:
+        full_text = ""
+        if raw_json:
+            try:
+                payload = json.loads(raw_json)
+                if isinstance(payload, dict):
+                    val = payload.get("text")
+                    if isinstance(val, str) and val.strip():
+                        full_text = val.strip()
+            except json.JSONDecodeError:
+                pass
+
+        combined = "\n".join(part for part in (title.strip(), desc.strip(), full_text) if part)
+        if combined:
+            items.append({
+                "source": str(src).strip() or "API_News",
+                "link": str(link).strip(),
+                "text": combined,
+            })
+    return items
+
+
 def main() -> None:
     raw_files = sorted(glob.glob("data/raw/dr_news_*.csv"))
     if not raw_files:
@@ -187,15 +208,27 @@ def main() -> None:
     seen_hashes: set[str] = set()
     now_ts = datetime.now(timezone.utc).replace(tzinfo=None)
 
+    records: list[dict] = []
     for _, row in df.iterrows():
         source = str(row.get("source", "")).strip()
         link = str(row.get("link", "")).strip()
         body = str(row.get("body", "")).strip()
         summary = str(row.get("summary", "")).strip()
         title = str(row.get("title", "")).strip()
-        text = body or summary or title
-        if not text:
-            continue
+        row_text = body or summary or title
+        if row_text:
+            records.append({"source": source, "link": link, "text": row_text})
+
+    if os.path.exists(DB_PATH):
+        with duckdb.connect(DB_PATH, read_only=True) as read_con:
+            api_records = load_articles_api_texts(read_con)
+            records.extend(api_records)
+            print(f"Loaded {len(api_records)} full-text records from articles_api")
+
+    for rec in records:
+        source = rec["source"]
+        link = rec["link"]
+        text = rec["text"]
 
         sentences = split_sentences(text)
         for sent in sentences:
