@@ -117,29 +117,19 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
     collocs: list[dict] = []
     colloc_table = next((t for t in tables if "colloc" in t.lower()), None)
     if colloc_table:
-        ccols = columns_of(con, colloc_table)
-        pcol = pick_col(ccols, ("pattern", "phrase", "collocation"))
-        kcol = pick_col(ccols, ("category", "cat", "type"))
-        vcol = pick_col(ccols, ("count", "hits", "freq", "frequency"))
-        if pcol and vcol:
-            k_expr = f'CAST("{kcol}" AS VARCHAR)' if kcol else "'general'"
-            sql = f"""
-                SELECT
-                    CAST("{pcol}" AS VARCHAR) AS pattern,
-                    {k_expr} AS category,
-                    SUM(COALESCE(CAST("{vcol}" AS BIGINT), 0)) AS hits
-                FROM "{colloc_table}"
-                WHERE "{pcol}" IS NOT NULL AND TRIM(CAST("{pcol}" AS VARCHAR)) <> ''
-                GROUP BY 1, 2
-                ORDER BY hits DESC, pattern ASC
-                LIMIT 50
-            """
-            for pat, cat, hits in con.execute(sql).fetchall():
-                collocs.append({
-                    "pattern": pat,
-                    "category": cat or "",
-                    "hits": int(hits or 0),
-                })
+        sql = f"""
+            SELECT
+                CAST(pattern AS VARCHAR) AS pattern,
+                CAST(category AS VARCHAR) AS category,
+                SUM(COALESCE(CAST("count" AS BIGINT), 0)) AS hits
+            FROM "{colloc_table}"
+            WHERE pattern IS NOT NULL AND TRIM(CAST(pattern AS VARCHAR)) <> ''
+            GROUP BY 1, 2
+            ORDER BY hits DESC, pattern ASC
+            LIMIT 50
+        """
+        for pat, cat, hits in con.execute(sql).fetchall():
+            collocs.append({"pattern": pat, "category": cat or "", "hits": int(hits or 0)})
 
     # 4. V2 inversions
     inversions: list[dict] = []
