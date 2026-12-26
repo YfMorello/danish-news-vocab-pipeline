@@ -1,162 +1,98 @@
-name: Daily Danish News Vocab Pipeline
+name: Daily Vocab Pipeline & Pages
 
 on:
   schedule:
-    - cron: '0 7 * * *'   # UTC 07:00（哥本哈根冬令时 08:00 / 夏令时 09:00）
+    - cron: "0 6 * * *"
   workflow_dispatch:
-    inputs:
-      run_date:
-        description: 'Optional UTC date override (YYYY-MM-DD)'
-        required: false
-        type: string
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "daily-vocab-pipeline"
+  cancel-in-progress: false
 
 jobs:
-  run-pipeline:
+  build-and-deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
+          cache: "pip"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install duckdb
 
-      - name: Fetch news, load API snapshot, and process vocabulary
+      - name: Fetch news & update DuckDB
         env:
           NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
-          DUCKDB_PATH: data/vocab.duckdb
-          RUN_DATE_INPUT: ${{ inputs.run_date }}
         run: |
-          set -euo pipefail
-          RUN_DATE="${RUN_DATE_INPUT:-$(date -u +%F)}"
-          echo "RUN_DATE=${RUN_DATE}"
+          # 改成你仓库里实际负责抓数并写入 data/vocab.duckdb 的脚本入口
+          python -m src.ingest || python src/ingest.py
 
-          python src/fetch_news.py || true
-          python src/process_text.py --source csv || true
-
-          if [ -n "${NEWS_API_KEY:-}" ]; then
-            python src/fetch_api.py
-            python src/load_api_to_duckdb.py --date "${RUN_DATE}"
-            python src/process_text.py --source duckdb --date "${RUN_DATE}"
-          else
-            echo "NEWS_API_KEY not set; skipping API fetch/load."
-          fi
-
-          python src/store_duckdb.py
-          python src/extract_syntax.py
+      - name: Build dashboard & export dated CSVs
+        run: |
           python src/build_dashboard.py
-
-      - name: Write job summary
-        run: |
+          mkdir -p exports
+          DATE_TAG=$(date -u +%F)
           python - <<'EOF'
-          import csv, glob, os
+          import csv, json, os, re
+          from pathlib import Path
           import duckdb
 
-          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-          if not summary_path:
-              raise SystemExit(0)
+          date_tag = os.environ["DATE_TAG"]
+          con = duckdb.connect("data/vocab.duckdb", read_only=True)
+          con.execute(f"""
+              COPY (
+                  SELECT
+                      CAST(pattern AS VARCHAR) AS pattern,
+                      CAST(category AS VARCHAR) AS category,
+                      SUM(COALESCE(CAST("count" AS BIGINT), 0)) AS hits
+                  FROM daily_collocations
+                  GROUP BY 1, 2
+                  ORDER BY hits DESC, pattern ASC
+              ) TO 'exports/top_collocations_{date_tag}.csv' (HEADER, DELIMITER ',')
+          """)
 
-          processed_files = sorted(glob.glob("data/processed/top_words_*.csv"))
-          raw_files = sorted(glob.glob("data/raw/dr_news_*.csv"))
-
-          lines = ["## Daily Danish News Vocab Summary", ""]
-          if raw_files:
-              with open(raw_files[-1], encoding="utf-8", newline="") as f:
-                  raw_rows = list(csv.DictReader(f))
-              lines.append(f"- Raw file: `{raw_files[-1]}` ({len(raw_rows)} unique articles)")
-
-          if processed_files:
-              with open(processed_files[-1], encoding="utf-8", newline="") as f:
-                  rows = list(csv.DictReader(f))
-              total_tokens = sum(int(r.get("count") or 0) for r in rows)
-              lines.append(
-                  f"- Processed file: `{processed_files[-1]}` ({len(rows)} unique words, {total_tokens} total counts)"
-              )
-              lines.extend([
-                  "",
-                  "<details>",
-                  f"<summary>Full vocabulary table ({len(rows)} rows)</summary>",
-                  "",
-                  "| Rank | Word | Count |",
-                  "|---:|---|---:|",
-              ])
-              for idx, r in enumerate(rows, start=1):
-                  word = str(r.get("word") or "").replace("|", "\\|")
-                  count = r.get("count") or 0
-                  lines.append(f"| {idx} | `{word}` | {count} |")
-              lines.extend(["", "</details>"])
-          else:
-              lines.append("No processed CSV found.")
-
-          if os.path.exists("data/vocab.duckdb"):
-              con = duckdb.connect("data/vocab.duckdb", read_only=True)
-              try:
-                  tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
-                  if "articles_api" in tables:
-                      api_cnt = con.execute("SELECT COUNT(*) FROM articles_api").fetchone()[0]
-                      lines.extend(["", f"- DuckDB `articles_api` total rows: {api_cnt}"])
-
-                  if "daily_collocations" in tables:
-                      collocs = con.execute("""
-                          SELECT pattern, category, SUM(count) AS hits
-                          FROM daily_collocations
-                          GROUP BY pattern, category
-                          ORDER BY hits DESC
-                          LIMIT 10
-                      """).fetchall()
-                      lines.extend([
-                          "",
-                          "<details>",
-                          "<summary>Top Collocations</summary>",
-                          "",
-                          "| Pattern | Category | Hits |",
-                          "|---|---|---:|",
-                      ])
-                      for pat, cat, hits in collocs:
-                          safe_pat = str(pat).replace("|", "\\|")
-                          lines.extend([f"| {safe_pat} | {cat} | {hits} |"])
-                      lines.extend(["", "</details>"])
-
-                  if "inversion_examples" in tables:
-                      invs = con.execute("""
-                          SELECT trigger_type, source, TRIM(sentence) AS sentence
-                          FROM inversion_examples
-                          GROUP BY trigger_type, source, TRIM(sentence)
-                          ORDER BY MAX(snapshot_date) DESC
-                          LIMIT 8
-                      """).fetchall()
-                      lines.extend([
-                          "",
-                          "<details>",
-                          "<summary>V2 Inversion Examples</summary>",
-                          "",
-                      ])
-                      for trig_type, source, sentence in invs:
-                          safe_sent = str(sentence).replace("\n", " ").strip()
-                          lines.append(f"- **[{source} / {trig_type}]** {safe_sent}")
-                      lines.extend(["", "</details>"])
-              finally:
-                  con.close()
-
-          with open(summary_path, "a", encoding="utf-8") as f:
-              f.write("\n".join(lines) + "\n")
+          html = Path("docs/index.html").read_text(encoding="utf-8")
+          m = re.search(r"const DATA\s*=\s*(\{.*?\});", html, re.S)
+          inv = json.loads(m.group(1)).get("inversions", []) if m else []
+          with open(f"exports/v2_inversions_{date_tag}.csv", "w", newline="", encoding="utf-8") as f:
+              w = csv.DictWriter(f, fieldnames=["date", "source", "trigger", "sentence"])
+              w.writeheader()
+              for r in inv:
+                  w.writerow({k: r.get(k, "") for k in w.fieldnames})
           EOF
 
-      - name: Commit and push updated data
+      - name: Commit updated DB, dashboard, and CSVs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/
-          git add docs/
+          git add -f docs/index.html exports/
+          if [ -f data/vocab.duckdb ]; then git add -f data/vocab.duckdb; fi
           if ! git diff --staged --quiet; then
-            git commit -m "chore: daily Danish news vocab update"
-            git pull --rebase --autostash origin main
+            git commit -m "chore: daily vocab update $(date -u +%F) [skip ci]"
+            git pull --rebase origin main
             git push origin main
           fi
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
