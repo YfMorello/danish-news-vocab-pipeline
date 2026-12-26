@@ -48,28 +48,36 @@ jobs:
           python -m src.store_duckdb
 
       - name: Build dashboard & export dated CSVs
+        env:
+          DUCKDB_PATH: data/vocab.duckdb
         run: |
           python src/build_dashboard.py
           mkdir -p exports
-          DATE_TAG=$(date -u +%F)
+          export DATE_TAG=$(date -u +%F)
           python - <<'EOF'
           import csv, json, os, re
+          from datetime import datetime, timezone
           from pathlib import Path
           import duckdb
 
-          date_tag = os.environ["DATE_TAG"]
-          con = duckdb.connect("data/vocab.duckdb", read_only=True)
-          con.execute(f"""
-              COPY (
-                  SELECT
-                      CAST(pattern AS VARCHAR) AS pattern,
-                      CAST(category AS VARCHAR) AS category,
-                      SUM(COALESCE(CAST("count" AS BIGINT), 0)) AS hits
-                  FROM daily_collocations
-                  GROUP BY 1, 2
-                  ORDER BY hits DESC, pattern ASC
-              ) TO 'exports/top_collocations_{date_tag}.csv' (HEADER, DELIMITER ',')
-          """)
+          date_tag = os.environ.get("DATE_TAG") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+          db_path = os.environ.get("DUCKDB_PATH", "data/vocab.duckdb")
+          con = duckdb.connect(db_path, read_only=True)
+          try:
+              out_collocs = f"exports/top_collocations_{date_tag}.csv"
+              con.execute(f"""
+                  COPY (
+                      SELECT
+                          CAST(pattern AS VARCHAR) AS pattern,
+                          CAST(category AS VARCHAR) AS category,
+                          SUM(COALESCE(CAST("count" AS BIGINT), 0)) AS hits
+                      FROM daily_collocations
+                      GROUP BY 1, 2
+                      ORDER BY hits DESC, pattern ASC
+                  ) TO '{out_collocs}' (HEADER, DELIMITER ',')
+              """)
+          finally:
+              con.close()
 
           html = Path("docs/index.html").read_text(encoding="utf-8")
           m = re.search(r"const DATA\s*=\s*(\{.*?\});", html, re.S)
