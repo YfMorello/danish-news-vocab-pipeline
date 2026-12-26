@@ -51,6 +51,7 @@ jobs:
 
           python src/store_duckdb.py
           python src/extract_syntax.py
+          python src/build_dashboard.py
 
       - name: Write job summary
         run: |
@@ -152,7 +153,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/
+          git add data/docs/
           if ! git diff --staged --quiet; then
             git commit -m "chore: daily Danish news vocab update"
             git pull --rebase --autostash origin main
