@@ -162,7 +162,7 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
         "collocs": collocs,
         "inversions": inversions,
     }
-    # 4. V2 inversions
+   # 4. V2 inversions
     inversions: list[dict] = []
     inv_table = next((t for t in tables if "inv" in t.lower() or "syntax" in t.lower() or "v2" in t.lower()), None)
     if inv_table:
@@ -172,41 +172,53 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
         tcol = pick_col(icols, ("trigger", "pattern", "type"))
         xcol = pick_col(icols, ("sentence", "text", "example"))
         if xcol:
-            d_expr = f'SUBSTR(CAST("{dcol}" AS VARCHAR), 1, 10)' if dcol else "''"
             s_expr = f'CAST("{scol}" AS VARCHAR)' if scol else "''"
             t_expr = f'CAST("{tcol}" AS VARCHAR)' if tcol else "''"
-            order_expr = f"ORDER BY date DESC" if dcol else ""
-            dedup_order = f"ORDER BY d DESC" if dcol else "ORDER BY s ASC"
-            sql = f"""
-                SELECT date, source, trigger, sentence
-                FROM (
-                    SELECT
-                        {d_expr} AS date,
-                        {s_expr} AS source,
-                        {t_expr} AS trigger,
-                        CAST("{xcol}" AS VARCHAR) AS sentence,
-                        ROW_NUMBER() OVER (
-                            PARTITION BY LOWER(TRIM(CAST("{xcol}" AS VARCHAR)))
-                            ORDER BY {d_expr} DESC
-                        ) AS rn
-                    FROM "{inv_table}"
-                    WHERE "{xcol}" IS NOT NULL
-                      AND LENGTH(TRIM(CAST("{xcol}" AS VARCHAR))) >= 25
-                ) sub
-                WHERE rn = 1
-                {order_expr}
-                LIMIT 50
-            """ if dcol else f"""
-                SELECT DISTINCT
-                    '' AS date,
-                    {s_expr} AS source,
-                    {t_expr} AS trigger,
-                    CAST("{xcol}" AS VARCHAR) AS sentence
-                FROM "{inv_table}"
-                WHERE "{xcol}" IS NOT NULL
-                  AND LENGTH(TRIM(CAST("{xcol}" AS VARCHAR))) >= 25
-                LIMIT 50
-            """
+            sentence_expr = f'CAST("{xcol}" AS VARCHAR)'
+
+            if dcol:
+                d_expr = f'SUBSTR(CAST("{dcol}" AS VARCHAR), 1, 10)'
+                sql = f'''
+                    SELECT date, source, trigger, sentence
+                    FROM (
+                        SELECT
+                            {d_expr} AS date,
+                            {s_expr} AS source,
+                            {t_expr} AS trigger,
+                            {sentence_expr} AS sentence,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY LOWER(TRIM({sentence_expr}))
+                                ORDER BY {d_expr} DESC, source ASC
+                            ) AS rn
+                        FROM "{inv_table}"
+                        WHERE "{xcol}" IS NOT NULL
+                          AND LENGTH(TRIM({sentence_expr})) >= 25
+                    ) sub
+                    WHERE rn = 1
+                    ORDER BY date DESC, source ASC
+                    LIMIT 50
+                '''
+            else:
+                sql = f'''
+                    SELECT '' AS date, source, trigger, sentence
+                    FROM (
+                        SELECT
+                            {s_expr} AS source,
+                            {t_expr} AS trigger,
+                            {sentence_expr} AS sentence,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY LOWER(TRIM({sentence_expr}))
+                                ORDER BY source ASC
+                            ) AS rn
+                        FROM "{inv_table}"
+                        WHERE "{xcol}" IS NOT NULL
+                          AND LENGTH(TRIM({sentence_expr})) >= 25
+                    ) sub
+                    WHERE rn = 1
+                    ORDER BY source ASC
+                    LIMIT 50
+                '''
+
             rows = con.execute(sql).fetchall()
             inversions = [
                 {
@@ -217,7 +229,6 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
                 }
                 for r in rows
             ]
-
 
 def build_html(data: dict) -> str:
     payload_json = json.dumps(data, ensure_ascii=False)
