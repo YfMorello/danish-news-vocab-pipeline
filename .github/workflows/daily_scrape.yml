@@ -35,9 +35,10 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install duckdb
 
-      - name: Fetch, process, and update DuckDB
+      - - name: Fetch, process, and update DuckDB
         env:
           NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
+          DUCKDB_PATH: data/vocab.duckdb
         run: |
           python -m src.fetch_news
           python -m src.fetch_api
