@@ -64,8 +64,8 @@
     </div>
   </div>
 
-<script>
-    const DATA = /* 保留你原本的 DATA */;
+  <script>
+    const DATA = {"latest_date": "2026-12-26", "trend_dates": ["2026-12-26"], "trend_unique": [30], "trend_new": [30], "top_words": [{"word": "fødevarer", "count": 2}, {"word": "falder", "count": 2}, {"word": "årige", "count": 2}, {"word": "tyskland", "count": 2}, {"word": "uger", "count": 2}, {"word": "lufthavn", "count": 2}, {"word": "drone", "count": 2}, {"word": "krænket", "count": 2}, {"word": "luftrum", "count": 2}, {"word": "stop", "count": 1}, {"word": "sortsynet", "count": 1}, {"word": "billigere", "count": 1}, {"word": "turbulente", "count": 1}, {"word": "historiske", "count": 1}, {"word": "prisstigninger", "count": 1}, {"word": "priserne", "count": 1}, {"word": "dagligvareprodukter", "count": 1}, {"word": "supermarkederne", "count": 1}, {"word": "stabilt", "count": 1}, {"word": "organisationer", "count": 1}, {"word": "advarer", "count": 1}, {"word": "fdm", "count": 1}, {"word": "rådet", "count": 1}, {"word": "trafik", "count": 1}, {"word": "bekymrede", "count": 1}, {"word": "venstres", "count": 1}, {"word": "forslag", "count": 1}, {"word": "døgnet", "count": 1}, {"word": "hjemsender", "count": 1}, {"word": "syrisk", "count": 1}], "new_words": ["advarer", "bekymrede", "billigere", "dagligvareprodukter", "drone", "døgnet", "falder", "fdm", "forslag", "fødevarer", "historiske", "hjemsender", "krænket", "lufthavn", "luftrum", "organisationer", "priserne", "prisstigninger", "rådet", "sortsynet", "stabilt", "stop", "supermarkederne", "syrisk", "trafik", "turbulente", "tyskland", "uger", "venstres", "årige"], "collocs": [{"pattern": "ifølge", "category": "fixed_phrase", "hits": 53}, {"pattern": "investere i", "category": "verb_prep", "hits": 24}, {"pattern": "alligevel", "category": "fixed_phrase", "hits": 19}, {"pattern": "i høj grad", "category": "fixed_phrase", "hits": 12}, {"pattern": "arbejde med", "category": "verb_prep", "hits": 12}, {"pattern": "som følge af", "category": "fixed_phrase", "hits": 7}, {"pattern": "desuden", "category": "fixed_phrase", "hits": 7}, {"pattern": "deltage i", "category": "verb_prep", "hits": 7}, {"pattern": "i forbindelse med", "category": "fixed_phrase", "hits": 6}, {"pattern": "svare på", "category": "verb_prep", "hits": 6}, {"pattern": "afhængig af", "category": "adj_prep", "hits": 6}, {"pattern": "tage del i", "category": "verb_prep", "hits": 6}, {"pattern": "fokusere på", "category": "verb_prep", "hits": 6}, {"pattern": "pege på", "category": "verb_prep", "hits": 6}, {"pattern": "støtte op om", "category": "verb_prep", "hits": 6}, {"pattern": "handle om", "category": "verb_prep", "hits": 6}, {"pattern": "bidrage til", "category": "verb_prep", "hits": 6}, {"pattern": "på grund af", "category": "fixed_phrase", "hits": 5}, {"pattern": "tale om", "category": "verb_prep", "hits": 5}, {"pattern": "i løbet af", "category": "fixed_phrase", "hits": 4}], "inversions": [{"trigger": "clause_fronting", "source": "API_News", "sentence": "Hvis man har et lavt CO2-aftryk sammenlignet med andre virksomheder i branchen, er man faktisk en attraktiv virksomhed at finansiere.” Oplever I det?", "date": "2026-12-26"}, {"trigger": "clause_fronting", "source": "DR_Indland", "sentence": "Hvis et russisk missil var på vej mod Danmark, ville vi være i stand til at neutralisere det, understreger forsvarsministeren.", "date": "2026-12-26"}, {"trigger": "adverb_fronting", "source": "DR_Viden", "sentence": "I dag er det ét år siden, at Daria Egereva blev anholdt.", "date": "2026-12-26"}, {"trigger": "adverb_fronting", "source": "DR_Indland", "sentence": "I år har der frem til 18.", "date": "2026-12-24"}, {"trigger": "clause_fronting", "source": "DR_Indland", "sentence": "Når familien tager på juleferie, er der ikke altid det kan lade sig gøre at tage kæledyret med.", "date": "2026-12-23"}]};
 
     let rendered = false;
     function renderBars(containerId, items) {
@@ -116,6 +116,16 @@
         .map(r => `<tr><td>${r.date}</td><td>${r.source}</td><td>${r.trigger}</td><td>${r.sentence}</td></tr>`).join("");
     }
 
-    window.addEventListener("DOMContentLoaded", () => setTimeout(renderAll, 1200));
+    window.addEventListener("DOMContentLoaded", () => {
+      renderAll();
+      setTimeout(() => {
+        if (window.Plotly) {
+          rendered = false;
+          renderAll();
+        }
+      }, 1500);
+    });
   </script>
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" onload="rendered = false; renderAll();"></script>
+</body>
+</html>
