@@ -35,13 +35,17 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install duckdb
 
-      - name: Fetch news & update DuckDB
+      - name: Fetch, process, and update DuckDB
         env:
           NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
         run: |
-          # 改成你仓库里实际负责抓数并写入 data/vocab.duckdb 的脚本入口
-          python -m src.ingest || python src/ingest.py
-
+          python -m src.fetch_news
+          python -m src.fetch_api
+          python -m src.process_text
+          python -m src.extract_syntax
+          python -m src.load_api_to_duckdb
+          python -m src.store_duckdb
+          
       - name: Build dashboard & export dated CSVs
         run: |
           python src/build_dashboard.py
