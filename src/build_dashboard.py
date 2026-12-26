@@ -140,45 +140,13 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
         tcol = pick_col(icols, ("trigger", "pattern", "type"))
         xcol = pick_col(icols, ("sentence", "text", "example"))
         if xcol:
-            d_expr = f'SUBSTR(CAST("{dcol}" AS VARCHAR), 1, 10)' if dcol else "''"
-            s_expr = f'CAST("{scol}" AS VARCHAR)' if scol else "''"
-            t_expr = f'CAST("{tcol}" AS VARCHAR)' if tcol else "''"
-            order_expr = f'ORDER BY {d_expr} DESC' if dcol else ""
-            rows = con.execute(
-                f'SELECT {d_expr}, {s_expr}, {t_expr}, CAST("{xcol}" AS VARCHAR) FROM "{inv_table}" {order_expr} LIMIT 50'
-            ).fetchall()
-            inversions = [
-                {"date": r[0] or "", "source": r[1] or "", "trigger": r[2] or "", "sentence": r[3] or ""}
-                for r in rows
-            ]
-
-    return {
-        "latest_date": latest_date,
-        "trend_dates": trend_dates,
-        "trend_unique": trend_unique,
-        "trend_new": trend_new,
-        "top_words": top_words,
-        "new_words": new_words,
-        "collocs": collocs,
-        "inversions": inversions,
-    }
-   # 4. V2 inversions
-    inversions: list[dict] = []
-    inv_table = next((t for t in tables if "inv" in t.lower() or "syntax" in t.lower() or "v2" in t.lower()), None)
-    if inv_table:
-        icols = columns_of(con, inv_table)
-        dcol = pick_col(icols, ("date", "snapshot_date", "published_date", "created_at"))
-        scol = pick_col(icols, ("source", "feed", "outlet"))
-        tcol = pick_col(icols, ("trigger", "pattern", "type"))
-        xcol = pick_col(icols, ("sentence", "text", "example"))
-        if xcol:
             s_expr = f'CAST("{scol}" AS VARCHAR)' if scol else "''"
             t_expr = f'CAST("{tcol}" AS VARCHAR)' if tcol else "''"
             sentence_expr = f'CAST("{xcol}" AS VARCHAR)'
 
             if dcol:
                 d_expr = f'SUBSTR(CAST("{dcol}" AS VARCHAR), 1, 10)'
-                sql = f'''
+                sql = f"""
                     SELECT date, source, trigger, sentence
                     FROM (
                         SELECT
@@ -197,9 +165,9 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
                     WHERE rn = 1
                     ORDER BY date DESC, source ASC
                     LIMIT 50
-                '''
+                """
             else:
-                sql = f'''
+                sql = f"""
                     SELECT '' AS date, source, trigger, sentence
                     FROM (
                         SELECT
@@ -217,18 +185,33 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
                     WHERE rn = 1
                     ORDER BY source ASC
                     LIMIT 50
-                '''
+                """
 
             rows = con.execute(sql).fetchall()
-            inversions = [
-                {
+            seen_keys: set[str] = set()
+            for r in rows:
+                sent = (r[3] or "").strip()
+                key = " ".join(sent.lower().split())
+                if not key or key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                inversions.append({
                     "date": r[0] or "",
                     "source": r[1] or "",
                     "trigger": (r[2] or "")[:36],
-                    "sentence": (r[3] or "").strip(),
-                }
-                for r in rows
-            ]
+                    "sentence": sent,
+                })
+
+    return {
+        "latest_date": latest_date,
+        "trend_dates": trend_dates,
+        "trend_unique": trend_unique,
+        "trend_new": trend_new,
+        "top_words": top_words,
+        "new_words": new_words,
+        "collocs": collocs,
+        "inversions": inversions,
+    }
 
 def build_html(data: dict) -> str:
     payload_json = json.dumps(data, ensure_ascii=False)
