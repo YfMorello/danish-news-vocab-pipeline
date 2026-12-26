@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Danish News Vocab Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; background: #f8fafc; color: #0f172a; }
+    h1 { margin-bottom: 4px; }
+    .meta { color: #64748b; margin-bottom: 24px; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; margin-bottom: 24px; }
+    .card { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 4px rgba(15,23,42,0.08); }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; max-height: 260px; overflow-y: auto; }
+    .tag { background: #e0f2fe; color: #0369a1; padding: 4px 10px; border-radius: 999px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    th { background: #f1f5f9; position: sticky; top: 0; }
+    .scroll { max-height: 360px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <h1>Danish News Vocab &amp; Syntax Dashboard</h1>
+  <div class="meta">Latest snapshot: <strong id="latest-date"></strong> | New words today: <strong id="new-count"></strong></div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>每日唯一词数量 &amp; 首次新增词趋势</h3>
+      <div id="trend-chart" style="height:320px;"></div>
+    </div>
+    <div class="card">
+      <h3> Top 30 </h3>
+      <div id="top-words-chart" style="height:320px;"></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3> New Words </h3>
+      <div id="new-words-tags" class="tags"></div>
+    </div>
+    <div class="card">
+      <h3>Top Collocations </h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Pattern</th><th>Category</th><th>Hits</th></tr></thead>
+          <tbody id="colloc-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>V2 Inversion Examples（倒装例句）</h3>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Date</th><th>Source</th><th>Trigger</th><th>Sentence</th></tr></thead>
+        <tbody id="inv-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const DATA = {"latest_date": "2026-12-26", "trend_dates": ["2026-12-26", "2026-12-26"], "trend_unique": [30, 30], "trend_new": [30, 30], "top_words": [{"word": "fødevarer", "count": 2}, {"word": "falder", "count": 2}, {"word": "årige", "count": 2}, {"word": "tyskland", "count": 2}, {"word": "uger", "count": 2}, {"word": "lufthavn", "count": 2}, {"word": "drone", "count": 2}, {"word": "krænket", "count": 2}, {"word": "luftrum", "count": 2}, {"word": "stop", "count": 1}, {"word": "sortsynet", "count": 1}, {"word": "billigere", "count": 1}, {"word": "turbulente", "count": 1}, {"word": "historiske", "count": 1}, {"word": "prisstigninger", "count": 1}, {"word": "priserne", "count": 1}, {"word": "dagligvareprodukter", "count": 1}, {"word": "supermarkederne", "count": 1}, {"word": "stabilt", "count": 1}, {"word": "organisationer", "count": 1}, {"word": "advarer", "count": 1}, {"word": "fdm", "count": 1}, {"word": "rådet", "count": 1}, {"word": "trafik", "count": 1}, {"word": "bekymrede", "count": 1}, {"word": "venstres", "count": 1}, {"word": "forslag", "count": 1}, {"word": "døgnet", "count": 1}, {"word": "hjemsender", "count": 1}, {"word": "syrisk", "count": 1}], "new_words": ["advarer", "bekymrede", "billigere", "dagligvareprodukter", "drone", "døgnet", "falder", "fdm", "forslag", "fødevarer", "historiske", "hjemsender", "krænket", "lufthavn", "luftrum", "organisationer", "priserne", "prisstigninger", "rådet", "sortsynet", "stabilt", "stop", "supermarkederne", "syrisk", "trafik", "turbulente", "tyskland", "uger", "venstres", "årige"], "collocs": [{"pattern": "ifølge", "category": "fixed_phrase", "hits": 53}, {"pattern": "investere i", "category": "verb_prep", "hits": 24}, {"pattern": "alligevel", "category": "fixed_phrase", "hits": 19}, {"pattern": "i høj grad", "category": "fixed_phrase", "hits": 12}, {"pattern": "arbejde med", "category": "verb_prep", "hits": 12}, {"pattern": "som følge af", "category": "fixed_phrase", "hits": 7}, {"pattern": "desuden", "category": "fixed_phrase", "hits": 7}, {"pattern": "deltage i", "category": "verb_prep", "hits": 7}, {"pattern": "i forbindelse med", "category": "fixed_phrase", "hits": 6}, {"pattern": "svare på", "category": "verb_prep", "hits": 6}, {"pattern": "afhængig af", "category": "adj_prep", "hits": 6}, {"pattern": "tage del i", "category": "verb_prep", "hits": 6}, {"pattern": "fokusere på", "category": "verb_prep", "hits": 6}, {"pattern": "pege på", "category": "verb_prep", "hits": 6}, {"pattern": "støtte op om", "category": "verb_prep", "hits": 6}, {"pattern": "handle om", "category": "verb_prep", "hits": 6}, {"pattern": "bidrage til", "category": "verb_prep", "hits": 6}, {"pattern": "på grund af", "category": "fixed_phrase", "hits": 5}, {"pattern": "tale om", "category": "verb_prep", "hits": 5}, {"pattern": "i løbet af", "category": "fixed_phrase", "hits": 4}], "inversions": [{"trigger": "clause_fronting", "source": "API_News", "sentence": "Hvis man har et lavt CO2-aftryk sammenlignet med andre virksomheder i branchen, er man faktisk en attraktiv virksomhed at finansiere.” Oplever I det?", "date": "2026-12-26"}, {"trigger": "clause_fronting", "source": "DR_Indland", "sentence": "Hvis et russisk missil var på vej mod Danmark, ville vi være i stand til at neutralisere det, understreger forsvarsministeren.", "date": "2026-12-26"}, {"trigger": "adverb_fronting", "source": "DR_Viden", "sentence": "I dag er det ét år siden, at Daria Egereva blev anholdt.", "date": "2026-12-26"}, {"trigger": "adverb_fronting", "source": "DR_Indland", "sentence": "I år har der frem til 18.", "date": "2026-12-24"}, {"trigger": "clause_fronting", "source": "DR_Indland", "sentence": "Når familien tager på juleferie, er der ikke altid det kan lade sig gøre at tage kæledyret med.", "date": "2026-12-23"}]};
+
+    document.getElementById("latest-date").textContent = DATA.latest_date || "N/A";
+    document.getElementById("new-count").textContent = DATA.new_words.length;
+
+    Plotly.newPlot("trend-chart", [
+      { x: DATA.trend_dates, y: DATA.trend_unique, name: "唯一词总数", type: "scatter", mode: "lines+markers" },
+      { x: DATA.trend_dates, y: DATA.trend_new, name: "首次出现新词", type: "bar", opacity: 0.6 }
+    ], { margin: { t: 20, r: 20, b: 40, l: 45 }, legend: { orientation: "h", y: 1.15 } }, { responsive: true });
+
+    const topRev = [...DATA.top_words].reverse();
+    Plotly.newPlot("top-words-chart", [
+      { x: topRev.map(r => r.count), y: topRev.map(r => r.word), type: "bar", orientation: "h", marker: { color: "#0284c7" } }
+    ], { margin: { t: 20, r: 20, b: 35, l: 100 } }, { responsive: true });
+
+    const tagsEl = document.getElementById("new-words-tags");
+    if (DATA.new_words.length === 0) {
+      tagsEl.textContent = "今日暂无首次出现的新词。";
+    } else {
+      DATA.new_words.forEach(w => {
+        const span = document.createElement("span");
+        span.className = "tag";
+        span.textContent = w;
+        tagsEl.appendChild(span);
+      });
+    }
+
+    const collocBody = document.getElementById("colloc-body");
+    DATA.collocs.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${r.pattern}</td><td>${r.category}</td><td>${r.hits}</td>`;
+      collocBody.appendChild(tr);
+    });
+
+    const invBody = document.getElementById("inv-body");
+    DATA.inversions.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${r.date}</td><td>${r.source}</td><td>${r.trigger}</td><td>${r.sentence}</td>`;
+      invBody.appendChild(tr);
+    });
+  </script>
+</body>
+</html>
