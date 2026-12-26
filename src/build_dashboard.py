@@ -115,20 +115,31 @@ def load_payload(con: duckdb.DuckDBPyConnection) -> dict:
 
     # 3. Collocations
     collocs: list[dict] = []
-    colloc_table = next((t for t in tables if "colloc" in t.lower() or "phrase" in t.lower()), None)
+    colloc_table = next((t for t in tables if "colloc" in t.lower()), None)
     if colloc_table:
         ccols = columns_of(con, colloc_table)
-        pcol = pick_col(ccols, ("pattern", "phrase", "collocation", "expression"))
-        catcol = pick_col(ccols, ("category", "type", "pos"))
-        hcol = pick_col(ccols, ("hits", "count", "freq"))
-        if pcol:
-            order_expr = f'ORDER BY CAST("{hcol}" AS BIGINT) DESC' if hcol else ""
-            select_cat = f'CAST("{catcol}" AS VARCHAR)' if catcol else "'phrase'"
-            select_hits = f'CAST("{hcol}" AS BIGINT)' if hcol else "1"
-            rows = con.execute(
-                f'SELECT CAST("{pcol}" AS VARCHAR), {select_cat}, {select_hits} FROM "{colloc_table}" {order_expr} LIMIT 50'
-            ).fetchall()
-            collocs = [{"pattern": r[0], "category": r[1], "hits": int(r[2] or 0)} for r in rows]
+        pcol = pick_col(ccols, ("pattern", "phrase", "collocation"))
+        kcol = pick_col(ccols, ("category", "cat", "type"))
+        vcol = pick_col(ccols, ("count", "hits", "freq", "frequency"))
+        if pcol and vcol:
+            k_expr = f'CAST("{kcol}" AS VARCHAR)' if kcol else "'general'"
+            sql = f"""
+                SELECT
+                    CAST("{pcol}" AS VARCHAR) AS pattern,
+                    {k_expr} AS category,
+                    SUM(COALESCE(CAST("{vcol}" AS BIGINT), 0)) AS hits
+                FROM "{colloc_table}"
+                WHERE "{pcol}" IS NOT NULL AND TRIM(CAST("{pcol}" AS VARCHAR)) <> ''
+                GROUP BY 1, 2
+                ORDER BY hits DESC, pattern ASC
+                LIMIT 50
+            """
+            for pat, cat, hits in con.execute(sql).fetchall():
+                collocs.append({
+                    "pattern": pat,
+                    "category": cat or "",
+                    "hits": int(hits or 0),
+                })
 
     # 4. V2 inversions
     inversions: list[dict] = []
