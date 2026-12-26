@@ -46,7 +46,10 @@ jobs:
           python -m src.extract_syntax
           python -m src.load_api_to_duckdb
           python -m src.store_duckdb
-
+          
+      - name: Clean inversion triggers
+        run: python3 scripts/filter_syntax.py
+           
       - name: Build dashboard & export dated CSVs
         env:
           DUCKDB_PATH: data/vocab.duckdb
