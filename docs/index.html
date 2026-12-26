@@ -64,6 +64,58 @@
     </div>
   </div>
 
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" onload="renderAll()" onerror="renderAll()"></script>
-  <script>
-    const DATA = {"latest_date": "2026-12-26", "trend_dates": ["2026-12-26", "2026-12-26"], "trend_unique": [30, 30], "trend_new": [30, 30], "top_words": [{"word": "fødevarer", "count": 2}, {"word": "falder", "count": 2}, {"word": "årige", "count": 2}, {"word": "tyskland", "count": 2}, {"word": "uger", "count": 2}, {"word": "lufthavn", "count": 2}, {"word": "drone", "count": 2}, {"word": "krænket", "count": 2}, {"word": "luftrum", "count": 2}, {"word": "stop", "count": 1}, {"word": "sortsynet", "count": 1}, {"word": "billigere", "count": 1}, {"word": "turbulente", "count": 1}, {"word": "historiske", "count": 1}, {"word": "prisstigninger", "count": 1}, {"word": "priserne", "count": 1}, {"word": "dagligvareprodukter", "count": 1}, {"word": "supermarkederne", "count": 1}, {"word": "stabilt", "count": 1}, {"word": "organisationer", "count": 1}, {"word": "advarer", "count": 1}, {"word": "fdm", "count": 1}, {"word": "rådet", "count": 1}, {"word": "trafik", "count": 1}, {"word": "bekymrede", "count": 1}, {"word": "venstres", "count": 1}, {"word": "forslag", "count": 1}, {"word": "døgnet", "count": 1}, {"word": "hjemsender", "count": 1}, {"word": "syrisk", "count": 1}], "new_words": ["advarer", "bekymrede", "billigere", "dagligvareprodukter", "drone", "døgnet", "falder", "fdm", "forslag", "fødevarer", "historiske", "hjemsender", "krænket", "lufthavn", "luftrum", "organisationer", "priserne", "prisstigninger", "rådet", "sorts
+<script>
+    const DATA = /* 保留你原本的 DATA */;
+
+    let rendered = false;
+    function renderBars(containerId, items) {
+      const el = document.getElementById(containerId);
+      const maxVal = Math.max(...items.map(r => r.count), 1);
+      el.innerHTML = items.map(r => {
+        const pct = Math.max(4, Math.round((r.count / maxVal) * 100));
+        return `<div class="bar-row">
+          <div class="bar-label" title="${r.word}">${r.word}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <div class="bar-val">${r.count}</div>
+        </div>`;
+      }).join("");
+    }
+
+    function renderAll() {
+      if (rendered) return;
+      rendered = true;
+
+      document.getElementById("latest-date").textContent = DATA.latest_date || "N/A";
+      document.getElementById("new-count").textContent = DATA.new_words.length;
+
+      if (window.Plotly) {
+        Plotly.newPlot("trend-chart", [
+          { x: DATA.trend_dates, y: DATA.trend_unique, name: "Unique words", type: "scatter", mode: "lines+markers" },
+          { x: DATA.trend_dates, y: DATA.trend_new, name: "New words", type: "bar", opacity: 0.6 }
+        ], { height: 300, margin: { t: 20, r: 20, b: 40, l: 45 }, legend: { orientation: "h", y: 1.15 } }, { responsive: true });
+
+        const topRev = [...DATA.top_words].reverse();
+        Plotly.newPlot("top-words-chart", [
+          { x: topRev.map(r => r.count), y: topRev.map(r => r.word), type: "bar", orientation: "h", marker: { color: "#0284c7" } }
+        ], { height: 320, margin: { t: 20, r: 20, b: 35, l: 130 } }, { responsive: true });
+      } else {
+        renderBars("top-words-chart", DATA.top_words);
+        document.getElementById("trend-chart").innerHTML =
+          `<p style="font-size:13px;color:#475569;">Plotly CDN unavailable; fallback snapshot: ${DATA.trend_dates.join(", ")} | Unique: ${DATA.trend_unique.join("/")} | New: ${DATA.trend_new.join("/")}</p>`;
+      }
+
+      const tagsEl = document.getElementById("new-words-tags");
+      tagsEl.innerHTML = DATA.new_words.length
+        ? DATA.new_words.map(w => `<span class="tag">${w}</span>`).join("")
+        : "No new words today.";
+
+      document.getElementById("colloc-body").innerHTML = DATA.collocs
+        .map(r => `<tr><td>${r.pattern}</td><td>${r.category}</td><td>${r.hits}</td></tr>`).join("");
+
+      document.getElementById("inv-body").innerHTML = DATA.inversions
+        .map(r => `<tr><td>${r.date}</td><td>${r.source}</td><td>${r.trigger}</td><td>${r.sentence}</td></tr>`).join("");
+    }
+
+    window.addEventListener("DOMContentLoaded", () => setTimeout(renderAll, 1200));
+  </script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
