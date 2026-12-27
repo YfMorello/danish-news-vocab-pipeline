@@ -79,13 +79,14 @@ jobs:
                       ORDER BY hits DESC, pattern ASC
                   ) TO '{out_collocs}' (HEADER, DELIMITER ',')
               """)
-          out_words = f"exports/new_words_{date_tag}.csv"
-          con.execute(f"""
-            COPY(
-                SELECT *
-                FROM daily_words
-            ) TO '{out_words}' (HEADER, DELIMIER ',')
-          """)
+
+              out_words = f"exports/new_words_{date_tag}.csv"
+              con.execute(f"""
+                  COPY (
+                      SELECT *
+                      FROM daily_words
+                  ) TO '{out_words}' (HEADER, DELIMITER ',')
+              """)
           finally:
               con.close()
 
