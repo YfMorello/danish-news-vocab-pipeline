@@ -84,7 +84,7 @@ jobs:
               con.execute(f"""
                   COPY (
                       SELECT *
-                      FROM daily_words
+                      FROM daily_word_counts
                   ) TO '{out_words}' (HEADER, DELIMITER ',')
               """)
           finally:
